@@ -28,6 +28,7 @@ Cara pakai:
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import statistics
 import sys
@@ -47,6 +48,15 @@ EVENTS_FILE = "backtest_events.csv"
 # Cooldown untuk versi "dedup": kejadian berikutnya pada coin yang sama
 # baru dihitung lagi kalau sudah lewat sekian jam dari kejadian sebelumnya.
 DEDUP_COOLDOWN_HOURS = 24
+
+# Biaya trading pulang-pergi (beli + jual), dalam persen.
+FEE_ROUNDTRIP_PCT = 0.2  # Binance spot taker 0.1% x 2 sisi
+
+# Regime BTC: close harian vs SMA sekian hari.
+REGIME_SMA_DAYS = 20
+REGIME_WARMUP_DAYS = 30  # >= 25 hari candle harian sebelum periode backtest
+REGIMES = ("naik", "turun")
+MIN_N_CELL = 200  # sel tabel regime dengan n di bawah ini ditandai "n terlalu kecil"
 
 
 # ---------------------------------------------------------------------------
@@ -152,16 +162,48 @@ class Event:
     time_ms: int           # close time candle sinyal (titik T)
     price: float           # close candle sinyal (entry)
     fwd: dict = field(default_factory=dict)  # label horizon -> (chg, up, down) atau None
+    regime: str = ""       # regime BTC pada waktu sinyal ("naik" / "turun")
+
+
+# ---------------------------------------------------------------------------
+# Regime BTC
+# ---------------------------------------------------------------------------
+
+class BtcRegime:
+    """Regime BTC dari candle harian BTCUSDT: close vs SMA REGIME_SMA_DAYS.
+
+    Untuk waktu ts_ms, yang dipakai adalah candle harian TERAKHIR yang close_time-nya
+    SEBELUM ts_ms (strict <). Candle yang close_time-nya sama dengan atau sesudah
+    ts_ms dianggap belum tutup, jadi tidak ada lookahead. SMA dihitung dari
+    REGIME_SMA_DAYS close yang berakhir di candle itu (candle itu ikut)."""
+
+    def __init__(self, daily: list[list[float]]) -> None:
+        self.close_times = [int(k[signals.K_CLOSE_TIME]) for k in daily]
+        self.closes = [k[signals.K_CLOSE] for k in daily]
+        self.prefix = [0.0]
+        for c in self.closes:
+            self.prefix.append(self.prefix[-1] + c)
+
+    def __call__(self, ts_ms: int) -> str:
+        idx = bisect.bisect_left(self.close_times, ts_ms) - 1  # close_time < ts_ms
+        if idx < REGIME_SMA_DAYS - 1:
+            raise ValueError(
+                f"data BTC harian tidak cukup untuk SMA{REGIME_SMA_DAYS} pada ts={ts_ms}"
+            )
+        sma = (self.prefix[idx + 1] - self.prefix[idx + 1 - REGIME_SMA_DAYS]) / REGIME_SMA_DAYS
+        return "naik" if self.closes[idx] > sma else "turun"
 
 
 # ---------------------------------------------------------------------------
 # Walk-forward per pair
 # ---------------------------------------------------------------------------
 
-def backtest_symbol(symbol: str, period_start_ms: int) -> tuple[list[Event], dict]:
+def backtest_symbol(symbol: str, period_start_ms: int,
+                    end_ms: int | None = None) -> tuple[list[Event], dict]:
     """Jalankan ketiga sinyal untuk satu pair.
     Return (daftar kejadian, baseline) dengan baseline = forward return SEMUA
-    candle di periode (per interval), untuk pembanding."""
+    candle di periode (per interval), untuk pembanding. Tiap baris baseline
+    berbentuk (close_time_ms, (chg, up, down)) supaya bisa dilabeli regime."""
     events: list[Event] = []
     baseline: dict[str, dict[str, list]] = {}
 
@@ -185,11 +227,16 @@ def backtest_symbol(symbol: str, period_start_ms: int) -> tuple[list[Event], dic
         for i, k in enumerate(candles):
             if k[signals.K_OPEN_TIME] < period_start_ms:
                 continue  # masih candle pemanasan, belum masuk periode backtest
+            if end_ms is not None and k[signals.K_OPEN_TIME] >= end_ms:
+                # Sudah lewat --end: tidak boleh memicu sinyal / masuk baseline.
+                # Candle ini tetap ada di `candles`, jadi forward return sinyal
+                # sebelum end_ms masih bisa diukur (itu pengukuran hasil, bukan entry).
+                break
 
             fwd = {label: forward(candles, i, n) for label, n in steps.items()}
             for label, f in fwd.items():
                 if f is not None:
-                    base_rows[label].append(f)
+                    base_rows[label].append((int(k[signals.K_CLOSE_TIME]), f))
 
             for sd in defs:
                 # HANYA candle sampai i (tanpa data masa depan), panjang sama
@@ -260,17 +307,110 @@ def build_table(label: str, groups: list[tuple[str, str, int, list]]) -> list[st
     return lines
 
 
-def build_report(events, baseline, days, n_symbols, errors, started, period_start_ms) -> str:
+def _regime_cell(rows: list) -> tuple[dict | None, str]:
+    """Statistik satu sel tabel regime + teks kolom n (ditandai kalau n kecil)."""
+    s = summarize(rows)
+    n = s["n"] if s else 0
+    n_txt = f"{n:,}" if n >= MIN_N_CELL else f"{n:,} ⚠️ n terlalu kecil"
+    return s, n_txt
+
+
+def build_regime_section(deduped: list[Event], baseline: dict,
+                         baseline_regimes: dict) -> list[str]:
+    """Tabel per regime BTC untuk sinyal (dedup) dan baseline, per horizon,
+    plus satu baris kesimpulan per sinyal (regime naik, 24j)."""
+    out = [
+        f"## Per regime BTC (close harian vs SMA{REGIME_SMA_DAYS})",
+        "",
+        f"Regime ditentukan pada **waktu sinyal** (untuk baseline: waktu close candle), "
+        f"dari candle harian BTCUSDT terakhir yang **sudah tutup sebelum** waktu itu: "
+        f"close > SMA{REGIME_SMA_DAYS} = *naik*, selain itu = *turun*. Regime bisa "
+        f"berubah selama holding period, dan itu disengaja. Sinyal dibandingkan dengan "
+        f"baseline **di regime yang sama dan timeframe yang sama**. *Mean setelah fee* = "
+        f"mean − {FEE_ROUNDTRIP_PCT:g}% (FEE_ROUNDTRIP_PCT, Binance spot taker 0.1% x 2 "
+        f"sisi). Sel dengan n < {MIN_N_CELL} ditandai *n terlalu kecil* dan tidak boleh "
+        f"dipakai untuk kesimpulan.",
+        "",
+    ]
+
+    def rows_for(label: str, regime: str):
+        result = []
+        for sd in SIGNAL_DEFS:
+            rows = [e.fwd[label] for e in deduped
+                    if e.signal == sd.name and e.regime == regime and e.fwd.get(label)]
+            result.append((f"{sd.name} (dedup)", sd.interval, rows))
+        for interval, by_label in baseline.items():
+            regs = baseline_regimes[interval][label]
+            rows = [f for (_t, f), r in zip(by_label[label], regs) if r == regime]
+            result.append(("Baseline (semua candle)", interval, rows))
+        return result
+
+    cells: dict[tuple[str, str, str, str], tuple[dict | None, str]] = {}
+    for label, _hours in HORIZONS:
+        title = "24 jam" if label == "24j" else "7 hari"
+        out += [
+            f"### Horizon {title}",
+            "",
+            "| Sinyal | TF | Regime | n | Mean | Median | Win rate | Mean setelah fee |",
+            "|---|---|---|---:|---:|---:|---:|---:|",
+        ]
+        for regime in REGIMES:
+            for name, interval, rows in rows_for(label, regime):
+                s, n_txt = _regime_cell(rows)
+                cells[(name, interval, regime, label)] = (s, n_txt)
+                if s is None:
+                    out.append(f"| {name} | {interval} | {regime} | {n_txt} | - | - | - | - |")
+                    continue
+                out.append(
+                    f"| {name} | {interval} | {regime} | {n_txt} | {s['avg']:+.2f}% | "
+                    f"{s['median']:+.2f}% | {s['win']:.1f}% | "
+                    f"{s['avg'] - FEE_ROUNDTRIP_PCT:+.2f}% |"
+                )
+        out.append("")
+
+    out += [
+        "### Kesimpulan per sinyal (regime naik, 24j)",
+        "",
+        f"Format: mean sinyal − mean baseline (regime & TF sama) = selisih (pp), "
+        f"lalu mean sinyal setelah fee {FEE_ROUNDTRIP_PCT:g}%.",
+        "",
+    ]
+    for sd in SIGNAL_DEFS:
+        sig, sig_n = cells[(f"{sd.name} (dedup)", sd.interval, "naik", "24j")]
+        bl, bl_n = cells.get(("Baseline (semua candle)", sd.interval, "naik", "24j"), (None, "0"))
+        if sig is None or bl is None:
+            out.append(f"- {sd.name} regime naik 24j: data kosong (n sinyal {sig_n}, "
+                       f"n baseline {bl_n})")
+            continue
+        diff = sig["avg"] - bl["avg"]
+        line = (f"- {sd.name} regime naik 24j: mean {sig['avg']:+.2f}% − baseline regime "
+                f"naik {bl['avg']:+.2f}% = {diff:+.2f} pp, setelah fee "
+                f"{sig['avg'] - FEE_ROUNDTRIP_PCT:+.2f}%")
+        if sig["n"] < MIN_N_CELL or bl["n"] < MIN_N_CELL:
+            line += f" ⚠️ n terlalu kecil (n sinyal {sig['n']:,}, n baseline {bl['n']:,})"
+        out.append(line)
+    out.append("")
+    return out
+
+
+def build_report(events, baseline, days, n_symbols, errors, started, period_start_ms,
+                 baseline_regimes, end_ms=None, coverage=None) -> str:
     now = datetime.now(timezone.utc)
     start = datetime.fromtimestamp(period_start_ms / 1000, timezone.utc)
+    end = datetime.fromtimestamp(end_ms / 1000, timezone.utc) if end_ms else now
     deduped = dedup(events)
+    coverage = coverage or {}
 
     out = [
         "# Backtest Sinyal Scanner",
         "",
         f"- Dibuat: {now:%Y-%m-%d %H:%M} UTC (durasi {time.time() - started:.0f} detik)",
-        f"- Periode sinyal: {start:%Y-%m-%d} s/d {now:%Y-%m-%d} ({days} hari)",
+        f"- Periode sinyal: {start:%Y-%m-%d %H:%M} s/d {end:%Y-%m-%d %H:%M} UTC ({days} hari)"
+        + (" — candle dengan open_time ≥ akhir periode tidak memicu sinyal / tidak masuk "
+           "baseline, tapi tetap dipakai untuk forward return" if end_ms else ""),
         f"- Universe: {n_symbols} pair USDT (filter sama dengan scanner) | error: {errors}",
+        f"- Pair dengan data di periode: {coverage.get('any', '-')} | punya data sejak awal "
+        f"periode (candle 4h pertama ≤ awal periode): {coverage.get('full', '-')}",
         f"- Volume spike: ≥ {base.SPIKE_MULTIPLIER:g}x avg {base.LOOKBACK} candle "
         f"& ≥ {base.MIN_CANDLE_QUOTE_VOLUME:,.0f} USDT ({base.INTERVAL})",
         f"- Reversal: engulfing ≤ {reversal.SUPPORT_DISTANCE_PCT:g}% dari swing low "
@@ -308,11 +448,14 @@ def build_report(events, baseline, days, n_symbols, errors, started, period_star
             groups.append((f"{sd.name} (dedup)", sd.interval, len(dd),
                            [e.fwd[label] for e in dd if e.fwd.get(label)]))
         for interval, rows in baseline.items():
-            groups.append(("Baseline (semua candle)", interval, len(rows[label]), rows[label]))
+            groups.append(("Baseline (semua candle)", interval, len(rows[label]),
+                           [f for _t, f in rows[label]]))
         out.append(f"## Horizon {title}")
         out.append("")
         out.extend(build_table(label, groups))
         out.append("")
+
+    out.extend(build_regime_section(deduped, baseline, baseline_regimes))
 
     # Contoh kejadian terbaik & terburuk 7 hari (dedup) per sinyal
     out.append("## Kejadian ekstrem 7 hari (dedup)")
@@ -336,16 +479,16 @@ def build_report(events, baseline, days, n_symbols, errors, started, period_star
     return "\n".join(out) + "\n"
 
 
-def write_events_csv(events: list[Event]) -> None:
-    with open(EVENTS_FILE, "w", newline="", encoding="utf-8") as f:
+def write_events_csv(events: list[Event], path: str = EVENTS_FILE) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        header = ["signal", "symbol", "time_utc", "price"]
+        header = ["signal", "symbol", "time_utc", "price", "regime"]
         for label, _ in HORIZONS:
             header += [f"chg_{label}", f"maxup_{label}", f"maxdown_{label}"]
         w.writerow(header)
         for e in sorted(events, key=lambda x: (x.signal, x.time_ms)):
             t = datetime.fromtimestamp(e.time_ms / 1000, timezone.utc)
-            row = [e.signal, e.symbol, f"{t:%Y-%m-%d %H:%M}", f"{e.price:g}"]
+            row = [e.signal, e.symbol, f"{t:%Y-%m-%d %H:%M}", f"{e.price:g}", e.regime]
             for label, _ in HORIZONS:
                 f_ = e.fwd.get(label)
                 row += [f"{v:.3f}" for v in f_] if f_ else ["", "", ""]
@@ -366,10 +509,32 @@ def main() -> int:
     parser.add_argument("--days", type=int, default=90, help="panjang periode sinyal (hari)")
     parser.add_argument("--limit", type=int, default=0,
                         help="batasi jumlah pair (0 = semua), untuk tes cepat")
+    parser.add_argument("--end", default="",
+                        help="akhir periode backtest YYYY-MM-DD, 00:00 UTC (default: sekarang)")
+    parser.add_argument("--label", default="",
+                        help="suffix nama file output, mis. oos -> backtest_report_oos.md")
     args = parser.parse_args()
 
+    suffix = f"_{args.label}" if args.label else ""
+    report_file = REPORT_FILE.replace(".md", f"{suffix}.md")
+    events_file = EVENTS_FILE.replace(".csv", f"{suffix}.csv")
+
     started = time.time()
-    period_start_ms = int((time.time() - args.days * 86400) * 1000)
+    if args.end:
+        end_dt = datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        end_ms: int | None = int(end_dt.timestamp() * 1000)
+        period_start_ms = end_ms - args.days * 86400 * 1000
+    else:
+        end_ms = None
+        period_start_ms = int((time.time() - args.days * 86400) * 1000)
+    print(f"[INFO] Output: {report_file}, {events_file}")
+
+    # Candle harian BTC untuk regime, diambil sekali saja
+    btc_daily = fetch_klines(
+        "BTCUSDT", "1d", period_start_ms - REGIME_WARMUP_DAYS * 86400 * 1000
+    )
+    regime_of = BtcRegime(btc_daily)
+    print(f"[INFO] {len(btc_daily)} candle harian BTCUSDT untuk regime SMA{REGIME_SMA_DAYS}")
 
     symbols = get_universe()
     if args.limit:
@@ -380,15 +545,25 @@ def main() -> int:
     baseline: dict[str, dict[str, list]] = {}
     errors = 0
     done = 0
+    coverage = {"any": 0, "full": 0}
 
     with ThreadPoolExecutor(max_workers=base.MAX_WORKERS) as pool:
-        futures = {pool.submit(backtest_symbol, s, period_start_ms): s for s in symbols}
+        futures = {pool.submit(backtest_symbol, s, period_start_ms, end_ms): s
+                   for s in symbols}
         for future in as_completed(futures):
             symbol = futures[future]
             done += 1
             try:
                 ev, bl = future.result()
                 events.extend(ev)
+                times_4h = [t for t, _f in bl.get("4h", {}).get("24j", [])]
+                if any(rows.get("24j") for rows in bl.values()):
+                    coverage["any"] += 1
+                # close_time candle 4h pertama di periode < awal periode + 8 jam
+                # = candle itu dibuka paling lambat 4 jam setelah awal periode
+                h4 = 4 * 3600 * 1000
+                if times_4h and min(times_4h) < period_start_ms + 2 * h4:
+                    coverage["full"] += 1
                 for interval, rows in bl.items():
                     target = baseline.setdefault(interval, {label: [] for label, _ in HORIZONS})
                     for label, vals in rows.items():
@@ -400,15 +575,24 @@ def main() -> int:
                 print(f"[INFO] {done}/{len(symbols)} pair selesai "
                       f"({time.time() - started:.0f} detik, {len(events)} kejadian)")
 
+    # Label regime pada waktu sinyal (event) / waktu close candle (baseline)
+    for e in events:
+        e.regime = regime_of(e.time_ms)
+    baseline_regimes = {
+        interval: {label: [regime_of(t) for t, _f in rows] for label, rows in by_label.items()}
+        for interval, by_label in baseline.items()
+    }
+
     report = build_report(events, baseline, args.days, len(symbols), errors,
-                          started, period_start_ms)
-    with open(REPORT_FILE, "w", encoding="utf-8") as f:
+                          started, period_start_ms, baseline_regimes, end_ms, coverage)
+    report = report.replace(f"`{EVENTS_FILE}`", f"`{events_file}`")
+    with open(report_file, "w", encoding="utf-8") as f:
         f.write(report)
-    write_events_csv(events)
+    write_events_csv(events, events_file)
 
     print()
     print(report)
-    print(f"[INFO] Report disimpan ke {REPORT_FILE}, detail ke {EVENTS_FILE}")
+    print(f"[INFO] Report disimpan ke {report_file}, detail ke {events_file}")
     return 0
 
 
