@@ -7,6 +7,18 @@ description: Ambil data on-chain token lewat DexScreener (harga, likuiditas, vol
 
 Dua API gratis tanpa API key. Jangan cari API key, jangan minta ke user - tidak ada.
 
+## Ruang lingkup
+
+Modul ini untuk token yang **belum dikenal**: baru listing, Binance Alpha, hasil
+screening. Dipakai di token mapan (CAKE, WBNB, wrapped SOL) dia akan memberi false
+positive, karena flag GoPlus mengukur "kontrak ini bisa menyakiti saya atau tidak",
+dan token besar memang sah menyimpan wewenang itu - CAKE `is_mintable: "1"` karena
+emisinya dicetak MasterChef.
+
+Kalau hasilnya terasa salah di token besar, **jangan tambah pengecualian khusus**
+untuk token itu. Itu menyetel alat ke data tesnya sendiri, dan pengecualiannya akan
+ikut meloloskan token scam yang kebetulan mirip. Persempit pemakaiannya.
+
 ## Aturan pertama: pakai `onchain.py`, jangan curl manual
 
 Kalau `onchain.py` ada di repo ini, pakai itu. Dia sudah menangani rate limit,
@@ -116,8 +128,14 @@ dex[] { dex_name, burn_percent, lp_amount, tvl, open_time, price }
    `balance`-nya. Jangan hitung konsentrasi holder di Solana dari field ini.
 3. **Satuan `percent` di EVM tidak konsisten** - kadang fraksi (0.3), kadang persen (30).
    Normalisasi: kalau total <= 1.0, kali 100.
-4. **Jangan hitung alamat burn dan LP contract sebagai whale.** Cek `is_locked == 1`,
-   `tag` yang mengandung lock/burn/dex/pool, dan alamat `0x...dead` / `0x000...0`.
+4. **Jangan hitung kontrak dan alamat burn sebagai whale.** GoPlus sering mengirim
+   `tag` **kosong** untuk kontrak DEX dan bridge, jadi penyaringan berbasis `tag`
+   saja meloloskan mereka - itu yang membuat WBNB terbaca "10 wallet teratas pegang
+   36.6% supply" padahal pemegangnya pool dan bridge, bukan orang. Pakai juga
+   `is_contract`. `onchain.py` memecahnya jadi tiga kelompok:
+   `top10_holder_pct` (wallet biasa - **ini** sinyal konsentrasinya),
+   `top10_contract_pct` (pool/bridge/staking - normal, bukan sinyal), dan
+   `top10_locked_pct` (terkunci/dibakar). Ambang kritis hanya dipakai ke wallet.
 5. **Boost di DexScreener itu PROMOSI BERBAYAR**, bukan sinyal organik. Tim token
    bayar supaya tokennya naik di listing. Token dengan boost tinggi = marketing
    agresif, yang justru sering ciri rug. Jangan pernah pakai boost sebagai sinyal beli.
@@ -132,6 +150,10 @@ dex[] { dex_name, burn_percent, lp_amount, tvl, open_time, price }
    `is_mintable` tetap dianggap kritis karena mint bisa dipegang role selain owner.
 8. **Umur pair < 24 jam = data statistiknya belum berarti.** Volume dan flow di jam-jam
    pertama didominasi bot dan wallet tim.
+9. **`age_hours: null` bukan "aman", tapi "tidak diketahui".** Sebagian pool tidak
+   punya `pairCreatedAt`. Untuk screener token baru, umur yang tidak diketahui itu
+   sendiri informasi, jadi `screen()` mengeluarkan catatan khusus - jangan
+   diperlakukan sama dengan pair yang terbukti tua.
 
 ## Metrik turunan yang berguna
 
@@ -143,6 +165,11 @@ dex[] { dex_name, burn_percent, lp_amount, tvl, open_time, price }
   daripada rasio buys/sells yang meledak kalau sells = 0.
 - **`liquidity_share`** = porsi pool terdalam terhadap total. Kalau 1.0 (cuma satu pool),
   likuiditas terkonsentrasi di satu tempat dan lebih gampang ditarik.
+- **`pairs_truncated`** = `True` kalau API memotong daftar pool di 30 (batas yang
+  teramati). Waktu itu terjadi, `total_liquidity_usd` cuma **batas bawah**, dan
+  `liquidity_share` dikembalikan `None` karena angkanya akan menyesatkan - bukan
+  karena gagal dihitung. Token baru biasanya punya 1-5 pool, jadi ini jarang kena;
+  yang kena justru token besar, dan itu bukan sasaran modul ini.
 
 ## Yang TIDAK bisa dilakukan API ini
 

@@ -24,6 +24,12 @@ PERINGATAN: modul ini mengembalikan FAKTA yang bisa diukur, bukan skor ajaib.
 Tidak ada "skor 0-100" di sini dengan sengaja. Angka-angka di bawah (turnover,
 flow imbalance, umur pair) adalah bahan mentah - lo yang harus backtest
 kombinasi mana yang punya edge. Jangan dipakai sebagai sinyal beli apa adanya.
+
+RUANG LINGKUP: modul ini untuk token yang BELUM dikenal - baru listing, Binance
+Alpha, hasil screening. Dipakai di token mapan (CAKE, WBNB, wrapped SOL) dia akan
+memberi false positive, karena flag GoPlus mengukur "kontrak ini bisa menyakiti
+saya atau tidak", dan token besar memang sah menyimpan wewenang itu. Jangan
+menambah pengecualian khusus untuk token besar - persempit pemakaiannya.
 """
 
 from __future__ import annotations
@@ -50,6 +56,9 @@ DEX_BASE = "https://api.dexscreener.com"
 GOPLUS_BASE = "https://api.gopluslabs.io/api/v1"
 USER_AGENT = "onchain.py/1.0"
 TIMEOUT = 15
+
+# DexScreener membatasi jumlah pool yang dikembalikan per token (teramati: 30).
+PAIRS_PAGE_LIMIT = 30
 
 # Chain ID untuk GoPlus (pakai EVM chain id standar).
 # Chain di luar daftar ini tetap jalan di DexScreener, cuma safety check-nya dilewati.
@@ -260,9 +269,14 @@ def get_token(
     likuiditasnya di bawah min_liquidity_usd.
 
     Field tambahan di luar _summarize():
-        pair_count            - jumlah pool DEX untuk token ini
-        total_liquidity_usd   - likuiditas gabungan semua pool
-        liquidity_share       - porsi pool terdalam terhadap total (1.0 = single pool)
+        pair_count            - jumlah pool DEX yang dikembalikan API
+        total_liquidity_usd   - likuiditas gabungan pool yang dikembalikan
+        pairs_truncated       - True kalau API memotong daftar pool di
+                                PAIRS_PAGE_LIMIT; artinya total_liquidity_usd
+                                adalah batas bawah, bukan total sebenarnya
+        liquidity_share       - porsi pool terdalam terhadap total (1.0 = single
+                                pool). None kalau pairs_truncated, karena
+                                angkanya akan menyesatkan
     """
     pairs = get_all_pairs(chain, address)
     if not pairs:
@@ -276,8 +290,15 @@ def get_token(
     out = _summarize(deepest)
     out["pair_count"] = len(pairs)
     out["total_liquidity_usd"] = round(total_liq, 2)
+    # Kalau batas pool API kena, total_liquidity_usd cuma BATAS BAWAH dan
+    # liquidity_share jadi terlalu besar - lebih baik None daripada angka salah.
+    # Token baru biasanya punya 1-5 pool, jadi ini jarang kena.
+    truncated = len(pairs) >= PAIRS_PAGE_LIMIT
+    out["pairs_truncated"] = truncated
     out["liquidity_share"] = (
-        round(out["liquidity_usd"] / total_liq, 3) if total_liq > 0 else None
+        None
+        if truncated
+        else (round(out["liquidity_usd"] / total_liq, 3) if total_liq > 0 else None)
     )
     return out
 
@@ -323,6 +344,55 @@ def _top_holder_share(holders: Any, *, skip_locked: bool) -> Optional[float]:
     if total <= 1.0:
         total *= 100.0
     return round(min(total, 100.0), 2)
+
+
+def _holder_breakdown(holders: Any) -> Dict[str, Optional[float]]:
+    """Pecah kepemilikan 10 holder teratas jadi tiga kelompok, dalam persen (0-100).
+
+    wallet_pct   - wallet biasa (EOA). INI sinyal konsentrasi yang sebenarnya:
+                   satu orang pegang porsi besar dan bisa jual kapan saja.
+    contract_pct - kontrak (LP pool, bridge, staking, vesting). Porsi besar di sini
+                   normal untuk token mapan dan BUKAN sinyal whale.
+    locked_pct   - terkunci atau dibakar (is_locked, alamat burn, tag lock/burn).
+
+    Kenapa dipisah: GoPlus sering mengirim `tag` kosong untuk kontrak DEX dan
+    bridge, jadi penyaringan berbasis tag saja meloloskan mereka ke angka whale -
+    itu yang membuat WBNB terbaca "10 wallet teratas pegang 36.6% supply" padahal
+    pemegangnya pool dan bridge, bukan orang.
+
+    Satuan `percent` GoPlus tidak konsisten - kadang fraksi (0.3), kadang persen
+    (30). Skalanya ditentukan SEKALI dari total semua holder lalu dipakai ke
+    ketiga kelompok, supaya tidak ada kelompok yang dikali 100 sendirian.
+    """
+    if not isinstance(holders, list) or not holders:
+        return {"wallet_pct": None, "contract_pct": None, "locked_pct": None}
+
+    wallet = contract = locked = 0.0
+    for h in holders:
+        if not isinstance(h, dict):
+            continue
+        pct = _f(h.get("percent"))
+        addr = str(h.get("address") or h.get("account") or "").lower()
+        tag = str(h.get("tag") or "").lower()
+        if (
+            _i(h.get("is_locked")) == 1
+            or addr in BURN_ADDRESSES
+            or any(k in tag for k in ("lock", "burn", "dead"))
+        ):
+            locked += pct
+        elif _i(h.get("is_contract")) == 1 or any(
+            k in tag for k in ("dex", "pair", "pool", "bridge", "router")
+        ):
+            contract += pct
+        else:
+            wallet += pct
+
+    scale = 100.0 if (wallet + contract + locked) <= 1.0 else 1.0
+    return {
+        "wallet_pct": round(min(wallet * scale, 100.0), 2),
+        "contract_pct": round(min(contract * scale, 100.0), 2),
+        "locked_pct": round(min(locked * scale, 100.0), 2),
+    }
 
 
 def _safety_evm(chain: str, address: str) -> Dict[str, Any]:
@@ -397,7 +467,8 @@ def _safety_evm(chain: str, address: str) -> Dict[str, Any]:
     if _i(row.get("can_take_back_ownership")) == 1:
         warnings.append("ownership bisa diambil kembali")
 
-    top10 = _top_holder_share(row.get("holders"), skip_locked=True)
+    breakdown = _holder_breakdown(row.get("holders"))
+    top10 = breakdown["wallet_pct"]
     if top10 is not None and top10 >= 50.0:
         critical.append(f"10 wallet teratas pegang {top10:.1f}% supply")
     elif top10 is not None and top10 >= 25.0:
@@ -418,6 +489,8 @@ def _safety_evm(chain: str, address: str) -> Dict[str, Any]:
         "buy_tax_pct": round(buy_tax, 2) if buy_tax else 0.0,
         "sell_tax_pct": round(sell_tax, 2) if sell_tax else 0.0,
         "top10_holder_pct": top10,
+        "top10_contract_pct": breakdown["contract_pct"],
+        "top10_locked_pct": breakdown["locked_pct"],
         "lp_holder_pct_tracked": lp_locked,
         "is_open_source": _i(row.get("is_open_source")) == 1,
         "is_mintable": _i(row.get("is_mintable")) == 1,
@@ -552,8 +625,17 @@ def screen(
 
     notes: List[str] = []
     age = market.get("age_hours")
-    if age is not None and age < 24:
+    if age is None:
+        # Untuk screener token baru, umur yang tidak diketahui itu sendiri
+        # informasi - jangan diam. Pool baru/scam sering tanpa pairCreatedAt.
+        notes.append("umur pair tidak diketahui (pairCreatedAt kosong)")
+    elif age < 24:
         notes.append(f"pair baru berumur {age:.1f} jam")
+    if market.get("pairs_truncated"):
+        notes.append(
+            f"daftar pool dipotong di {PAIRS_PAGE_LIMIT} oleh API - "
+            "total likuiditas adalah batas bawah"
+        )
     if market.get("pair_count") == 1:
         notes.append("cuma 1 pool - likuiditas terkonsentrasi di satu tempat")
     turnover = market.get("turnover_h24")
