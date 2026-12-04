@@ -1,0 +1,20 @@
+🛰 <b>ALPHA SNAPSHOT</b> — 2026-12-04 23:20
+cek terakhir 8j 3m lalu • 688 token • liq ≥ $50.00K • mcap ≤ $50.00M
+
+📈 <b>VOLUME ≥5x NORMAL (8j 3m terakhir, min $10.00K)</b>
+• <b>RION</b> 24.0x · ~$40.86K (Hyperion) — 0.02606139 (-2.5% 24j)
+   liq $63.46K • holders 16164 • mcap $1.21M • <a href="https://bscscan.com/token/0xc0c240c870606a5cb3150795e2d0dfff9f1f7456">BscScan</a>
+• <b>XDP</b> 10.2x · ~$47.57M (Doppler Finance) — 0.01180798 (-2.9% 24j)
+   liq $993.91K • holders 16068 • mcap $15.56M • <a href="https://dexscreener.com/search?q=0x07b3d902783c3c12b077508c3b5c00113d1291d0">DexScreener</a>
+• <b>PROMPT</b> 5.6x · ~$34.38K (Wayfinder) — 0.00799313 (+0.5% 24j)
+   liq $163.94K • holders 7389 • mcap $5.01M • <a href="https://etherscan.io/token/0x28d38df637db75533bd3f71426f3410a82041544">Etherscan</a>
+
+📒 <b>Alert sebelumnya</b> (harga sekarang vs saat alert)
+• R2 (VOL, 8j 4m lalu): <b>+2.6%</b>
+• AVL (VOL, 10j 51m lalu): <b>+0.5%</b>
+• ACN (VOL, 14j 56m lalu): <b>-0.6%</b>
+• FAI (VOL, 14j 56m lalu): <b>-6.9%</b>
+• FAI (VOL, 15j 48m lalu): <b>-4.2%</b>
+• FHE (VOL, 15j 48m lalu): <b>-3.0%</b>
+…+50 lainnya
+median -4.7% • naik 11/56
