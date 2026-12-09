@@ -1,0 +1,30 @@
+🛰 <b>ALPHA SNAPSHOT</b> — 2026-12-09 17:32
+cek terakhir 5j 7m lalu • 688 token • liq ≥ $50.00K • mcap ≤ $50.00M
+
+📈 <b>VOLUME ≥5x NORMAL (5j 7m terakhir, min $10.00K)</b>
+• <b>BITCOIN</b> 10.2x · ~$35.35K (HarryPotterObamaSonic10Inu) — 0.00813014 (-2.9% 24j)
+   liq $655.78K • holders 27324 • mcap $8.13M • <a href="https://etherscan.io/token/0x72e4f9f808c49a2a61de9c5896298920dc4eeea9">Etherscan</a>
+• <b>RICE</b> 9.7x · ~$35.17K (RICE AI) — 0.00433425 (+11.7% 24j)
+   liq $300.62K • holders 26459 • mcap $916.81K • <a href="https://bscscan.com/token/0xb5761f36fdfe2892f1b54bc8ee8babb2a1b698d3">BscScan</a>
+• <b>TRIA</b> 9.2x · ~$37.75K (Tria) — 0.00265742 (+9.4% 24j)
+   liq $126.35K • holders 21729 • mcap $7.58M • <a href="https://bscscan.com/token/0xb0b92de23baa85fb06208277e925ced53edab482">BscScan</a>
+• <b>AI</b> 7.6x · ~$305.56K (Artificial Inu) — 0.01774297 (+10.9% 24j)
+   liq $4.84M • holders 59737 • mcap $17.53M • <a href="https://dexscreener.com/search?q=0x2e8c31162b855a2ffa90f6f8634643ad6f111e18">DexScreener</a>
+• <b>CULT</b> 7.2x · ~$24.13K (Milady Cult Coin) — 0.00009793 (+4.8% 24j)
+   liq $2.45M • holders 11288 • mcap $9.79M • <a href="https://etherscan.io/token/0x0000000000c5dc95539589fbd24be07c6c14eca4">Etherscan</a>
+• <b>MERL</b> 7.0x · ~$465.66K (Merlin Chain) — 0.02682068 (+1.3% 24j)
+   liq $1.87M • holders 18251 • mcap $39.38M • <a href="https://bscscan.com/token/0xa0c56a8c0692bd10b3fa8f8ba79cf5332b7107f9">BscScan</a>
+• <b>CLEAR</b> 6.8x · ~$57.32K (Clearpool) — 0.0151055 (+5.2% 24j)
+   liq $158.90K • holders 1019 • mcap $16.92M • <a href="https://etherscan.io/token/0x5200f539478f58d9aea962095ba3b16b5e550e00">Etherscan</a>
+• <b>DEGEN</b> 6.4x · ~$42.21K (Degen) — 0.00049431 (-5.0% 24j)
+   liq $302.60K • holders 1172413 • mcap $10.99M • <a href="https://dexscreener.com/search?q=0x4ed4e862860bed51a9570b96d89af5e1b0efefed">DexScreener</a>
+
+📒 <b>Alert sebelumnya</b> (harga sekarang vs saat alert)
+• TRUST (VOL, 5j 7m lalu): <b>-1.5%</b>
+• NEX (VOL, 5j 7m lalu): <b>+1.5%</b>
+• 雪球 (VOL, 5j 7m lalu): <b>-8.0%</b>
+• STAR (VOL, 5j 7m lalu): <b>-21.9%</b>
+• FUN (VOL, 5j 7m lalu): <b>-0.3%</b>
+• CP (VOL, 1h 4j lalu): <b>-9.2%</b>
+…+7 lainnya
+median -1.5% • naik 5/13
