@@ -1,0 +1,31 @@
+🛰 <b>ALPHA SNAPSHOT</b> — 2026-12-17 12:26
+cek terakhir 18j 54m lalu • 690 token • liq ≥ $50.00K • mcap ≤ $50.00M
+
+📈 <b>VOLUME ≥5x NORMAL (18j 54m terakhir, min $10.00K)</b>
+• <b>OBOL</b> 35.2x · ~$22.03K (Obol Network) — 0.00178008 (+8.3% 24j)
+   liq $95.78K • holders 10090 • mcap $619.40K • <a href="https://etherscan.io/token/0x0b010000b7624eb9b3dfbc279673c76e9d29d5f7">Etherscan</a>
+• <b>BTX</b> 16.7x · ~$172.72K (BeatSwap) — 0.0166484 (+156.4% 24j)
+   liq $738.97K • holders 3272 • mcap $6.36M • <a href="https://bscscan.com/token/0xaa242a47f4cc074e59cbc7d65309b1f21202aaa3">BscScan</a>
+• <b>CLO</b> 16.0x · ~$21.09M (Yei Finance) — 0.0632411 (+81.8% 24j)
+   liq $978.95K • holders 40724 • mcap $16.31M • <a href="https://bscscan.com/token/0x81d3a238b02827f62b9f390f947d36d4a5bf89d2">BscScan</a>
+• <b>TMX</b> 12.0x · ~$117.37K (TermMax) — 0.0020152 (+25.2% 24j)
+   liq $180.84K • holders 47890 • mcap $307.92K • <a href="https://bscscan.com/token/0x3c2f61f2e27c865981d2e7aaf6b2cdf823030039">BscScan</a>
+• <b>ZKJ</b> 11.9x · ~$21.96K (Polyhedra Network) — 0.00571443 (+5.2% 24j)
+   liq $105.79K • holders 83889 • mcap $3.84M • <a href="https://bscscan.com/token/0xc71b5f631354be6853efe9c3ab6b9590f8302e81">BscScan</a>
+• <b>FOLKS</b> 9.0x · ~$1.95M (Folks Finance) — 2.2433 (-7.1% 24j)
+   liq $195.74K • holders 2654 • mcap $41.77M • <a href="https://bscscan.com/token/0xff7f8f301f7a706e3cfd3d2275f5dc0b9ee8009b">BscScan</a>
+• <b>GRVT</b> 8.1x · ~$629.57K — 0.13182965 (+11.6% 24j)
+   liq $489.12K • holders 29761 • mcap $15.07M • <a href="https://bscscan.com/token/0x46f2564e0fa8248d15125e7e54173cfbdef91be7">BscScan</a>
+• <b>TAKE</b> 7.9x · ~$940.03K (OVERTAKE) — 0.04607711 (-1.4% 24j)
+   liq $298.92K • holders 21525 • mcap $18.96M • <a href="https://bscscan.com/token/0xe747e54783ba3f77a8e5251a3cba19ebe9c0e197">BscScan</a>
+…+3 lainnya
+
+📒 <b>Alert sebelumnya</b> (harga sekarang vs saat alert)
+• LYN (VOL, 18j 54m lalu): <b>-64.4%</b>
+• UP (VOL, 18j 54m lalu): <b>-20.3%</b>
+• ASP (VOL, 18j 54m lalu): <b>-1.8%</b>
+• 人生K线 (VOL, 18j 54m lalu): <b>-0.5%</b>
+• BTX (VOL, 18j 54m lalu): <b>+55.5%</b>
+• BEE (VOL, 18j 54m lalu): <b>-2.2%</b>
+…+4 lainnya
+median -2.0% • naik 3/10
