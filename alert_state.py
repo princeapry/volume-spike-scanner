@@ -16,7 +16,15 @@ Cara pakai di scanner
     import alert_state
 
     results, scanned, errors = scan()
-    results, suppressed = alert_state.filter_new("volume-spike", results)
+    results, suppressed = alert_state.filter_new("volume-spike", results)  # baca saja
+    ... kirim semua pesan ...
+    alert_state.commit("volume-spike", [r.symbol for r in results])     # tulis state
+
+Urutan ini penting: filter_new() TIDAK menulis state. State baru ditulis lewat
+commit() setelah SEMUA pesan terkirim. Kalau pengiriman gagal di tengah jalan,
+tidak ada yang dikomit, jadi run berikutnya mengirim ulang (mungkin duplikat
+untuk pesan yang sempat terkirim). Duplikat lebih baik daripada alert hilang.
+DRY_RUN tidak boleh memanggil commit().
 
 Pengaturan (environment variable)
 ---------------------------------
@@ -132,6 +140,9 @@ def filter_new(scanner: str, items: list, now: float | None = None) -> tuple[lis
     (Spike / Setup / Hit — keempat scanner memakai nama atribut yang sama).
 
     Kembalikan (items_yang_lolos, daftar_symbol_yang_ditahan).
+
+    Fungsi ini hanya MEMBACA state. Untuk menandai pair sebagai sudah
+    dialertkan, panggil commit() setelah pengiriman sukses.
     """
     hours = cooldown_hours(scanner)
     if hours <= 0 or not items:
@@ -143,6 +154,7 @@ def filter_new(scanner: str, items: list, now: float | None = None) -> tuple[lis
 
     kept: list = []
     suppressed: list[str] = []
+    seen: set[str] = set()  # symbol yang sama dua kali dalam satu run -> ambil sekali
 
     for item in items:
         symbol = getattr(item, "symbol", None)
@@ -151,11 +163,11 @@ def filter_new(scanner: str, items: list, now: float | None = None) -> tuple[lis
             kept.append(item)
             continue
         last = state.get(symbol)
-        if last is not None and (now - last) < window:
+        if symbol in seen or (last is not None and (now - last) < window):
             suppressed.append(symbol)
             continue
         kept.append(item)
-        state[symbol] = now
+        seen.add(symbol)
 
     if suppressed:
         print(f"[INFO] Dedup: {len(suppressed)} pair ditahan "
@@ -163,7 +175,24 @@ def filter_new(scanner: str, items: list, now: float | None = None) -> tuple[lis
               f"{', '.join(suppressed[:10])}"
               f"{' ...' if len(suppressed) > 10 else ''}")
 
-    if kept:
-        save(scanner, state, now=now)
-
     return kept, suppressed
+
+
+def commit(scanner: str, symbols, now: float | None = None) -> None:
+    """Tandai `symbols` sudah dialertkan pada waktu `now`, lalu simpan state.
+
+    Panggil HANYA setelah semua pesan run ini terkirim. Jangan dipanggil di
+    jalur DRY_RUN. Kalau dedup mati (cooldown <= 0), tidak menulis apa pun,
+    sama seperti perilaku filter_new() sebelumnya.
+    """
+    if cooldown_hours(scanner) <= 0:
+        return
+    symbols = [s for s in symbols if s]
+    if not symbols:
+        return
+
+    now = time.time() if now is None else now
+    state = load(scanner)
+    for symbol in symbols:
+        state[symbol] = now
+    save(scanner, state, now=now)
