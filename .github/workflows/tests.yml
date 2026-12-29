@@ -1,0 +1,47 @@
+name: Tests
+
+# Menjalankan test suite di setiap push dan pull request, supaya regresi
+# ketahuan di PR, bukan saat alert berhenti masuk ke Telegram.
+#
+# Kedua tes tidak butuh network maupun secret: scan, pengiriman Telegram,
+# requests.post, dan API DexScreener/GoPlus semuanya dipalsukan di dalam tes.
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # samakan dengan workflow scanner
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Jalankan tes
+        env:
+          # Penjaga "tanpa network": request HTTP/HTTPS lewat requests atau
+          # urllib diarahkan ke port mati, jadi tes yang tidak sengaja
+          # memanggil API sungguhan akan GAGAL, bukan diam-diam lulus.
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          http_proxy: http://127.0.0.1:9
+          https_proxy: http://127.0.0.1:9
+          NO_PROXY: ""
+          PYTHONIOENCODING: utf-8
+        run: |
+          set -e
+          # -I: mode terisolasi (abaikan PYTHONPATH & user site). Tes menambahkan
+          # folder repo ke sys.path sendiri, jadi import modul repo tetap jalan.
+          python -I test_alert_state.py
+          python -I test_onchain.py
