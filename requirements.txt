@@ -1,2 +1,9 @@
-requests>=2.31
-tzdata>=2024.1
+# Versi eksak yang terpasang dan terbukti jalan di Actions (log run 29 Des 2026,
+# "Successfully installed ... requests-2.34.2 tzdata-2026.6"). Naikkan versi
+# lewat PR supaya workflow Tests memverifikasinya dulu.
+#
+# Hanya dependency yang diimpor langsung: requests (semua scanner) dan tzdata
+# (data zona waktu untuk zoneinfo; wajib di Windows). Dependency turunan
+# requests (urllib3, certifi, idna, charset-normalizer) sengaja tidak di-pin.
+requests==2.34.2
+tzdata==2026.6
