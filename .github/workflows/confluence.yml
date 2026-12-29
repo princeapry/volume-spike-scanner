@@ -1,14 +1,20 @@
 name: Confluence Scanner (Multi-Signal)
 
 on:
-  # Jalan otomatis tiap jam di menit ke-7 (waktu UTC), supaya overlap dengan
-  # volume spike 1h yang masih fresh ikut tertangkap. Menit ke-7 dipilih
+  # Jalan otomatis tiap jam di menit ke-43 (waktu UTC), supaya overlap dengan
+  # volume spike 1h yang masih fresh ikut tertangkap. Menit ke-43 dipilih
   # supaya candle 1h sebelumnya sudah close dan tidak barengan dengan scanner
-  # lain (menit 2, 3, 5).
-  # Mau lebih jarang? Ubah cron ini, misal "7 */4 * * *" = tiap 4 jam.
+  # lain (menit 37, 41, 47).
+  # Mau lebih jarang? Ubah cron ini, misal "43 */4 * * *" = tiap 4 jam.
+  # Kenapa pertengahan jam (sejak 29 Des 2026): dokumentasi GitHub menyebut
+  # awal setiap jam sebagai jendela beban tinggi, dan saat beban tinggi run
+  # terjadwal bisa tertunda atau DIBUANG tanpa jejak. 22-28 Des, di menit
+  # lama (:07), hanya 27 dari 168 run yang terjadi. Ini MITIGASI
+  # untuk dibandingkan seminggu, bukan solusi; watchdog.yml yang
+  # mendeteksi kalau run tetap hilang.
   # Jadwal GitHub Actions bisa telat beberapa menit saat server ramai.
   schedule:
-    - cron: "7 * * * *"
+    - cron: "43 * * * *"
   # Bisa juga dijalankan manual dari tab Actions -> Run workflow
   workflow_dispatch:
 

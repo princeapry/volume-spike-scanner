@@ -1,11 +1,18 @@
 name: Volume Spike Scanner
 
 on:
-  # Jalan otomatis tiap jam di menit ke-2 (waktu UTC).
-  # Menit ke-2 dipilih supaya candle 1 jam sebelumnya sudah pasti close.
+  # Jalan otomatis tiap jam di menit ke-37 (waktu UTC).
+  # Scanner hanya membaca candle yang sudah close, jadi candle 1 jam sebelumnya
+  # tetap yang dinilai; alert hanya datang ~37 menit setelah candle close.
+  # Kenapa pertengahan jam (sejak 29 Des 2026): dokumentasi GitHub menyebut
+  # awal setiap jam sebagai jendela beban tinggi, dan saat beban tinggi run
+  # terjadwal bisa tertunda atau DIBUANG tanpa jejak. 22-28 Des, di menit
+  # lama (:02), hanya 28 dari 168 run yang terjadi. Ini MITIGASI
+  # untuk dibandingkan seminggu, bukan solusi; watchdog.yml yang
+  # mendeteksi kalau run tetap hilang.
   # Catatan: jadwal GitHub Actions bisa telat beberapa menit saat server ramai.
   schedule:
-    - cron: "2 * * * *"
+    - cron: "37 * * * *"
   # Bisa juga dijalankan manual dari tab Actions -> Run workflow
   workflow_dispatch:
 
