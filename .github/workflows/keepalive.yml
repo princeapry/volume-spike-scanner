@@ -41,7 +41,7 @@ jobs:
         run: |
           # keepalive.yml ikut di-enable supaya workflow ini sendiri tidak mati.
           # alpha-snapshot.yml (manual) ikut supaya tetap aktif kalau nanti diberi jadwal.
-          for wf in volume-spike.yml confluence.yml reversal.yml accumulation.yml alpha-snapshot.yml keepalive.yml; do
+          for wf in volume-spike.yml confluence.yml reversal.yml accumulation.yml watchdog.yml alpha-snapshot.yml keepalive.yml; do
             if gh api --silent --method PUT \
                  "repos/${REPO}/actions/workflows/${wf}/enable" 2>/dev/null; then
               echo "OK      $wf"
