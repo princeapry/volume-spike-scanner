@@ -345,8 +345,23 @@ def build_messages(spikes: list[Spike], scanned: int, errors: int) -> list[str]:
     return messages
 
 
+# Jeda (detik) sebelum tiap percobaan ulang kirim Telegram. 3 jeda = 4 percobaan.
+TELEGRAM_RETRY_DELAYS = (2, 5, 10)
+
+
+def _redact_token(text: str) -> str:
+    """Sembunyikan token bot dari pesan error (URL request memuat token)."""
+    return text.replace(TELEGRAM_BOT_TOKEN, "***") if TELEGRAM_BOT_TOKEN else text
+
+
 def send_telegram(text: str) -> None:
-    """Kirim satu pesan ke Telegram lewat Bot API."""
+    """Kirim satu pesan ke Telegram lewat Bot API.
+
+    Di-retry dengan backoff untuk gangguan transien: error koneksi/timeout
+    (RequestException), HTTP 5xx, dan 429 (jeda mengikuti retry_after dari
+    Telegram). 4xx lain langsung raise karena itu salah konfigurasi
+    (token/chat_id/HTML), bukan gangguan sementara.
+    """
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -354,17 +369,36 @@ def send_telegram(text: str) -> None:
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
-    for attempt in range(1, 4):
-        resp = requests.post(url, data=payload, timeout=REQUEST_TIMEOUT)
-        if resp.ok:
-            return
-        # Telegram juga punya rate limit -> tunggu sesuai retry_after
-        if resp.status_code == 429:
-            wait = resp.json().get("parameters", {}).get("retry_after", 5)
+    attempts = len(TELEGRAM_RETRY_DELAYS) + 1
+    last_error = "tidak diketahui"
+    for attempt in range(1, attempts + 1):
+        wait = TELEGRAM_RETRY_DELAYS[attempt - 1] if attempt < attempts else 0
+        try:
+            resp = requests.post(url, data=payload, timeout=REQUEST_TIMEOUT)
+        except requests.exceptions.RequestException as exc:
+            last_error = _redact_token(f"{type(exc).__name__}: {exc}")
+        else:
+            if resp.ok:
+                return
+            if resp.status_code == 429:
+                # Telegram juga punya rate limit -> tunggu sesuai retry_after
+                try:
+                    wait = float(resp.json().get("parameters", {}).get("retry_after", 5))
+                except (ValueError, TypeError, AttributeError):
+                    wait = 5
+                last_error = f"HTTP 429 rate limit (retry_after {wait:g} detik)"
+            elif resp.status_code >= 500:
+                last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
+            else:
+                raise RuntimeError(f"Telegram error {resp.status_code}: {resp.text}")
+
+        if attempt < attempts:
+            print(f"[WARN] Kirim Telegram gagal (percobaan {attempt}/{attempts}): "
+                  f"{last_error}. Coba lagi dalam {wait:g} detik.")
             time.sleep(wait)
-            continue
-        raise RuntimeError(f"Telegram error {resp.status_code}: {resp.text}")
-    raise RuntimeError("Gagal kirim ke Telegram setelah beberapa kali percobaan")
+
+    raise RuntimeError(f"Gagal kirim ke Telegram setelah {attempts} percobaan. "
+                       f"Penyebab terakhir: {last_error}")
 
 
 # ---------------------------------------------------------------------------
@@ -394,7 +428,8 @@ def main() -> int:
           f"Spike: {len(spikes)}, error: {errors}")
 
     # Buang pair yang sudah dialertkan dalam ALERT_COOLDOWN_HOURS terakhir.
-    # Set ALERT_COOLDOWN_HOURS=0 untuk mematikan dedup.
+    # Set ALERT_COOLDOWN_HOURS=0 untuk mematikan dedup. Hanya membaca state;
+    # state ditulis lewat commit() setelah semua pesan terkirim.
     spikes, _ = alert_state.filter_new("volume-spike", spikes)
 
     # Tidak ada spike & tidak diminta kirim pesan kosong -> selesai
@@ -417,8 +452,11 @@ def main() -> int:
             time.sleep(1)  # jeda kecil antar pesan
     except Exception as exc:
         print(f"[ERROR] {exc}")
+        print("[INFO] State dedup tidak diubah; pair yang sama akan dicoba lagi run berikutnya.")
         return 1
 
+    # Semua pesan terkirim -> baru tandai pair sebagai sudah dialertkan.
+    alert_state.commit("volume-spike", [s.symbol for s in spikes])
     print(f"[INFO] {len(messages)} pesan terkirim ke Telegram.")
     return 0
 

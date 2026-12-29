@@ -302,7 +302,8 @@ def main() -> int:
           f"Multi-signal: {len(hits)}, error: {errors}")
 
     # Buang pair yang sudah dialertkan dalam ALERT_COOLDOWN_HOURS terakhir.
-    # Set ALERT_COOLDOWN_HOURS=0 untuk mematikan dedup.
+    # Set ALERT_COOLDOWN_HOURS=0 untuk mematikan dedup. Hanya membaca state;
+    # state ditulis lewat commit() setelah semua pesan terkirim.
     hits, _ = alert_state.filter_new("confluence", hits)
 
     if not hits and not SEND_IF_EMPTY:
@@ -324,8 +325,11 @@ def main() -> int:
             time.sleep(1)  # jeda kecil antar pesan
     except Exception as exc:
         print(f"[ERROR] {exc}")
+        print("[INFO] State dedup tidak diubah; pair yang sama akan dicoba lagi run berikutnya.")
         return 1
 
+    # Semua pesan terkirim -> baru tandai pair sebagai sudah dialertkan.
+    alert_state.commit("confluence", [h.symbol for h in hits])
     print(f"[INFO] {len(messages)} pesan terkirim ke Telegram.")
     return 0
 
