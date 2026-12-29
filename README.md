@@ -74,6 +74,7 @@ volume-spike-scanner/
 ├── .github/workflows/accumulation.yml # Jadwal accumulation scanner (tiap 4 jam)
 ├── .github/workflows/confluence.yml   # Jadwal confluence scanner (tiap jam)
 ├── .github/workflows/alpha-snapshot.yml # Alpha snapshot (MANUAL, tanpa jadwal)
+├── .github/workflows/watchdog.yml     # Deteksi scanner yang run-nya hilang (tiap 6 jam)
 ├── .gitignore
 └── README.md
 ```
@@ -186,7 +187,7 @@ Selain itu ada beberapa setting yang hanya bisa diubah lewat environment variabl
 
 > Kalau tidak ada spike, bot **tidak akan mengirim pesan** (ini normal). Untuk memastikan bot berfungsi, buat variable `SEND_IF_EMPTY` = `true`, jalankan manual sekali, lalu hapus atau set kembali ke `false`.
 
-Setelah ini scanner akan berjalan otomatis **setiap jam di menit ke-2** (misal 14:02, 15:02, …).
+Setelah ini scanner akan berjalan otomatis **setiap jam di menit ke-37** (misal 14:37, 15:37, …). Menit pertengahan jam dipilih karena GitHub sering membuang run terjadwal di awal jam (lihat bagian Watchdog).
 
 ---
 
@@ -223,7 +224,7 @@ Contoh pesan:
 
 ### Jadwal
 
-Workflow `reversal.yml` jalan **tiap 4 jam di menit ke-3 UTC** (00:03, 04:03, 08:03, … UTC = 07:03, 11:03, 15:03, … WIB), tepat setelah candle 4h Binance tutup. Bisa juga dijalankan manual: tab **Actions → Reversal Scanner (Bullish Engulfing) → Run workflow**.
+Workflow `reversal.yml` jalan **tiap 4 jam di menit ke-41 UTC** (00:41, 04:41, 08:41, … UTC = 07:41, 11:41, 15:41, … WIB), setelah candle 4h Binance tutup. Bisa juga dijalankan manual: tab **Actions → Reversal Scanner (Bullish Engulfing) → Run workflow**.
 
 > Kalau `REVERSAL_INTERVAL` diganti ke timeframe lain, ubah juga baris `cron` di `.github/workflows/reversal.yml` supaya jadwalnya cocok dengan tutup candle.
 
@@ -374,7 +375,7 @@ Contoh pesan:
 
 ### Jadwal
 
-Workflow `accumulation.yml` jalan **tiap 4 jam di menit ke-5 UTC** (00:05, 04:05, … UTC = 07:05, 11:05, … WIB), dua menit setelah reversal scanner supaya tidak barengan. Bisa juga dijalankan manual: tab **Actions → Accumulation Scanner → Run workflow**.
+Workflow `accumulation.yml` jalan **tiap 4 jam di menit ke-47 UTC** (00:47, 04:47, … UTC = 07:47, 11:47, … WIB), enam menit setelah reversal scanner supaya tidak barengan. Bisa juga dijalankan manual: tab **Actions → Accumulation Scanner → Run workflow**.
 
 > Kalau `ACCUM_INTERVAL` diganti, ubah juga baris `cron` di `.github/workflows/accumulation.yml`. Ingat juga bahwa `ACCUM_WINDOW` dan `ACCUM_BASE_LOOKBACK` dihitung dalam **jumlah candle**, jadi durasinya ikut berubah (label "7 hari / 30 hari" di pesan otomatis menyesuaikan).
 
@@ -454,7 +455,7 @@ Baris "📊 Per kategori" menunjukkan berapa pair yang kena tiap kategori (terma
 
 ### Jadwal
 
-Workflow `confluence.yml` jalan **tiap jam di menit ke-7 UTC**, supaya overlap dengan volume spike 1h yang masih fresh ikut tertangkap. Bisa juga dijalankan manual: tab **Actions → Confluence Scanner (Multi-Signal) → Run workflow**. Mau lebih jarang? Ubah baris `cron` di `.github/workflows/confluence.yml` (misal `"7 */4 * * *"` = tiap 4 jam).
+Workflow `confluence.yml` jalan **tiap jam di menit ke-43 UTC**, supaya overlap dengan volume spike 1h yang masih fresh ikut tertangkap. Bisa juga dijalankan manual: tab **Actions → Confluence Scanner (Multi-Signal) → Run workflow**. Mau lebih jarang? Ubah baris `cron` di `.github/workflows/confluence.yml` (misal `"43 */4 * * *"` = tiap 4 jam).
 
 > Kategori Reversal dan Akumulasi memakai candle 4h, jadi hasilnya baru berubah tiap 4 jam. Akibatnya, pair yang kena **Reversal + Akumulasi** (tanpa Volume Spike) bisa muncul berulang di beberapa run berturut-turut sampai candle 4h berikutnya close.
 
@@ -549,6 +550,24 @@ python scanner.py
 Mac/Linux: ganti `$env:NAMA = "nilai"` dengan `export NAMA="nilai"`.
 
 ---
+
+## 🐕 Watchdog (Deteksi Run yang Hilang)
+
+GitHub bisa **membuang** run terjadwal saat beban tinggi, terutama di awal jam. Run yang dibuang tidak gagal, dia tidak pernah terjadi, jadi notifikasi `[GAGAL]` dari tiap scanner tidak pernah terkirim. Pada 22–28 Des 2026, volume spike hanya jalan 28 dari 168 kali, confluence 27/168, reversal dan accumulation 22/42.
+
+Dua langkah yang diambil:
+
+1. **Cron digeser ke pertengahan jam** (volume spike :37, reversal :41, confluence :43, accumulation :47). Ini mitigasi berdasarkan dokumentasi GitHub, **bukan solusi**. Tujuannya mengumpulkan data pembanding seminggu.
+2. **`watchdog.yml`** jalan tiap 6 jam (menit ke-29 UTC). Workflow ini membaca run sukses terakhir tiap scanner lewat GitHub API dan mengirim satu pesan `[WATCHDOG]` ke Telegram kalau ada scanner yang tidak punya run sukses dalam batasnya:
+
+| Scanner | Interval cron | Batas (3× interval) |
+|---|---|---|
+| Volume Spike | 1 jam | 3 jam |
+| Confluence | 1 jam | 3 jam |
+| Reversal | 4 jam | 12 jam |
+| Accumulation | 4 jam | 12 jam |
+
+Dengan pola run 22–28 Des, batas 3 jam akan terlewati di sekitar separuh pengecekan untuk volume spike dan confluence (±2 pesan/hari). Itu bukan alarm palsu, melainkan ukuran seberapa sering run hilang. Kalau terlalu berisik, ubah angka batas di blok `while read` dalam `watchdog.yml`. Kalau cron scanner diubah, sesuaikan juga batasnya di sana.
 
 ## ❓ Troubleshooting
 

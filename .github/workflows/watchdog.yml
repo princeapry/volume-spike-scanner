@@ -1,0 +1,102 @@
+name: Watchdog (deteksi run scanner yang hilang)
+
+# MASALAH YANG DISELESAIKAN FILE INI
+# ----------------------------------
+# Saat beban tinggi, GitHub bisa MEMBUANG run terjadwal. Run yang dibuang tidak
+# gagal, dia cuma tidak pernah terjadi, jadi step "Kabari Telegram kalau run
+# ini gagal" di tiap scanner tidak pernah terpicu. 22-28 Des 2026: volume-spike
+# hanya jalan 28 dari 168 kali, confluence 27/168, reversal & accumulation 22/42.
+#
+# Workflow ini jalan tiap 6 jam, membaca run SUKSES terakhir tiap scanner lewat
+# GitHub API, dan mengirim satu pesan Telegram kalau ada scanner yang tidak
+# punya run sukses dalam N jam. N = 3x interval cron scanner itu.
+#
+# Watchdog sendiri juga bisa dibuang GitHub. Karena itu dia jalan di
+# pertengahan jam dan memeriksa jendela yang jauh lebih panjang dari jaraknya
+# sendiri; satu cek yang terlewat hanya menunda peringatan, tidak menghilangkannya.
+
+on:
+  schedule:
+    # Menit ke-29, tiap 6 jam (00:29, 06:29, 12:29, 18:29 UTC). Pertengahan jam
+    # dan tidak barengan dengan scanner (menit 37, 41, 43, 47).
+    - cron: "29 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read   # cukup baca riwayat run; tidak mengubah apa pun
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Cek run sukses terakhir tiap scanner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ACTIONS_URL: ${{ github.server_url }}/${{ github.repository }}/actions
+        run: |
+          set -euo pipefail
+          now=$(date -u +%s)
+          problems=""
+
+          # file workflow | batas jam (3x interval cron). Sesuaikan kalau cron
+          # scanner diubah: interval 1 jam -> 3, interval 4 jam -> 12.
+          while read -r wf max_hours; do
+            last=$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?status=success&per_page=1" \
+                     --jq '.workflow_runs[0].run_started_at // empty')
+            if [ -z "$last" ]; then
+              echo "HILANG  $wf: belum pernah ada run sukses"
+              problems+="- ${wf%.yml}: belum pernah ada run sukses"$'\n'
+              continue
+            fi
+            age=$(( now - $(date -u -d "$last" +%s) ))
+            age_h=$(awk "BEGIN { printf \"%.1f\", $age / 3600 }")
+            if [ "$age" -gt $(( max_hours * 3600 )) ]; then
+              echo "HILANG  $wf: sukses terakhir $last (${age_h} jam lalu, batas ${max_hours} jam)"
+              problems+="- ${wf%.yml}: sukses terakhir ${age_h} jam lalu (batas ${max_hours} jam)"$'\n'
+            else
+              echo "OK      $wf: sukses terakhir $last (${age_h} jam lalu)"
+            fi
+          done <<'EOF'
+          volume-spike.yml 3
+          confluence.yml 3
+          reversal.yml 12
+          accumulation.yml 12
+          EOF
+
+          if [ -z "$problems" ]; then
+            echo "Semua scanner punya run sukses dalam batasnya."
+            exit 0
+          fi
+
+          if [ -z "${TELEGRAM_BOT_TOKEN}" ] || [ -z "${TELEGRAM_CHAT_ID}" ]; then
+            echo "[WARN] Secret Telegram kosong; peringatan hanya tercatat di log ini."
+            exit 0
+          fi
+          text="[WATCHDOG] Scanner tanpa run sukses dalam batas waktu (kemungkinan run dibuang GitHub):"$'\n'"${problems}"$'\n'"Riwayat run: ${ACTIONS_URL}"
+          curl -sS --fail -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
+            --form-string "text=${text}" \
+            >/dev/null
+          echo "Peringatan terkirim ke Telegram."
+
+      - name: Kabari Telegram kalau watchdog sendiri gagal
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] || exit 0
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
+            --form-string "text=[GAGAL] Watchdog tidak selesai jalan. Cek log: ${RUN_URL}" \
+            >/dev/null || true
