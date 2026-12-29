@@ -33,10 +33,10 @@ jobs:
           # Penjaga "tanpa network": request HTTP/HTTPS lewat requests atau
           # urllib diarahkan ke port mati, jadi tes yang tidak sengaja
           # memanggil API sungguhan akan GAGAL, bukan diam-diam lulus.
+          # Cukup huruf besar: Python membaca *_proxy dalam huruf apa pun, dan
+          # Actions menolak key env yang hanya beda huruf besar/kecil (duplikat).
           HTTP_PROXY: http://127.0.0.1:9
           HTTPS_PROXY: http://127.0.0.1:9
-          http_proxy: http://127.0.0.1:9
-          https_proxy: http://127.0.0.1:9
           NO_PROXY: ""
           PYTHONIOENCODING: utf-8
         run: |
